@@ -3,6 +3,7 @@ import {createSession} from './session.mjs';
 import {geometry,journey,splitTrip,slotX,slotY,tilt,along} from './motion.mjs';
 import {createAudio} from './audio.mjs';
 import {effectAssets,playEffect} from './effects.mjs';
+import {createGuidance} from './guidance.mjs';
 
 const el=id=>document.getElementById(id);
 const file=name=>new URL(name+'.webp',import.meta.url).href;
@@ -13,7 +14,7 @@ const directions={N:'上',E:'右',S:'下',W:'左'};
 const activeEffects=new Set();
 const buttons=[...document.querySelectorAll('[data-tool]')];
 const audio=createAudio();
-let loaded=false,busy=false,round=0,nextTimer,hintTimer,winTimer,combo=0,lastPair=0,taught=0;
+let loaded=false,busy=false,round=0,nextTimer,winTimer,combo=0,lastPair=0;
 const running=new Set(),departures=new Set();
 const animalNodes=new WeakMap();
 let tail=Promise.resolve(),releaseGate;
@@ -30,6 +31,8 @@ function emit(event,data={}) {
  }
 }
 const session=createSession({emit,gate:gateSetting(q.get('gate')),framed,changed:render});
+const guidance=createGuidance({el,buttons,picture,place,animalNodes,names,read:session.read,autoNext,
+ ready:()=>loaded && !running.size && canPlay(session.read())});
 function resize(){el('game').style.transform='scale('+Math.min(innerWidth/540,innerHeight/964)+')';}
 resize();window.addEventListener('resize',resize);
 function setMute(value){
@@ -39,7 +42,11 @@ function setMute(value){
 }
 setMute(false);
 el('sound').onclick=()=>{setMute(!audio.muted);audio.gesture();audio.play('click');};
-el('game').addEventListener('click',e=>{if(!el('sound').contains(e.target)) audio.gesture();},true);
+el('game').addEventListener('pointerdown',()=>guidance.activity(),true);
+el('game').addEventListener('click',e=>{
+ guidance.activity();
+ if(!el('sound').contains(e.target)) audio.gesture();
+},true);
 function picture(name,cls=''){
  const img=new Image();img.src=file(name);img.alt='';img.className=cls;return img;
 }
@@ -78,9 +85,6 @@ function bindAnimal(b,a){
    return tap(a,b);
  };
 }
-function hideIntro(){
- el('intro').hidden=true;el('hand')?.remove();el('pulse')?.remove();
-}
 function drawBoard(s){
  const field=el('animals');
  // 其他動物入欄時保留原按鈕，避免正在滑動的指標失去捕捉。
@@ -110,16 +114,6 @@ function drawBoard(s){
    animalNodes.set(a,b);
    b.append(sprite);bindAnimal(b,a);field.append(b);
  }
- clearTimeout(hintTimer);el('hint').textContent='';
- if(s.level===1 && !taught && s.status==='playing'){
-   const target=s.animals.find(a=>a.id===3);
-   if(!target) return;
-   el('intro').hidden=false;
-   const g=geometry(s,target),hand=picture('hand');hand.id='hand';
-   const pulse=document.createElement('i');pulse.id='pulse';pulse.className='pulse';
-   place(pulse,g.x-32,g.y-32,64,64);field.append(pulse);
-   hand.style.left=(g.x-12)+'px';hand.style.top=(g.y-8)+'px';field.append(hand);
- }
 }
 function drawTools(s){
  el('game').dataset.effect=String(busy);
@@ -143,13 +137,14 @@ function drawTools(s){
    }
    const label='關卡'+unlock[key];
    b.lastElementChild.textContent=locked?label:key==='shuffle'?'2000':s.uses[key];
-   b.setAttribute('aria-label',b.title+'，'+(locked?label+'解鎖':'剩'+s.uses[key]+'次'));
+   b.setAttribute('aria-label',(b.dataset.name||b.title)+'，'+(locked?label+'解鎖':'剩'+s.uses[key]+'次'));
  }
 }
 function render(){
  const s=session.read();
  el('level').textContent=s.level;
  drawBoard(s);drawPen(s.pen,s.capacity);drawTools(s);
+ guidance.changed(s);
  if(s.locked) audio.stop('walk');
  if(!s.locked && releaseGate){releaseGate();releaseGate=null;}
  const show=!s.locked && s.status!=='playing';
@@ -164,26 +159,26 @@ function render(){
  },960);
  el('resultArt').src=file(fail?'fail':'win');
  el('resultArt').alt=fail?'':'恭喜過關';
- el('outcome').textContent=fail?'快成功了':final?'三關全過！':'恭喜過關';
- el('summary').textContent=fail?'獸欄滿了，先配對相同動物':'';
+ el('outcome').textContent=fail?'獸欄滿了':final?'三關全過！':'恭喜過關';
+ el('summary').textContent=fail?'先讓一樣的動物配對':'';
  el('next').hidden=!fail && s.level===1 && autoNext;
  el('next').textContent=fail?'再試一次':final?'重新試玩':'下一關';
  if(!el('next').hidden) el('next').focus({preventScroll:true});
 }
-function reset(){
- round++;clearTimeout(nextTimer);clearTimeout(hintTimer);clearTimeout(winTimer);
+function reset(restart=false){
+ round++;clearTimeout(nextTimer);clearTimeout(winTimer);guidance.reset(restart);
  for(const animation of activeEffects) animation.cancel();
  for(const sound of ['item_hint','item_refresh','item_skunk','item_space']) audio.stop(sound);
  running.clear();departures.clear();tail=Promise.resolve();
  if(releaseGate){releaseGate();releaseGate=null;}
  for(const node of el('motion').children) for(const anim of node.getAnimations()) anim.cancel();
- el('motion').replaceChildren();audio.stop('walk');busy=false;combo=0;lastPair=0;taught=0;
+ el('motion').replaceChildren();audio.stop('walk');busy=false;combo=0;lastPair=0;
 }
 function advance(){
  if(busy || session.read().locked) return;
- reset();session.advance();audio.enter();
+ reset(session.read().level===3 && session.read().status==='clear');session.advance();audio.enter();
 }
-function replay(){reset();session.replay();audio.enter();}
+function replay(){reset(true);session.replay();audio.enter();}
 el('next').onclick=()=>{audio.play('click');advance();};
 function fx(name,x,y,size,frames,duration,delay=0){
  const img=picture(name,'fx');place(img,x,y,size,size);el('motion').append(img);
@@ -242,13 +237,12 @@ async function tap(a,b){
  const s=projected(session.read());
  if(!canPlay(s)||running.has(a.id)||!s.animals.includes(a)) return;
  const token=round,hit=blocker(s.animals,a),g=geometry(s,a),slot=s.pen.length;
- running.add(a.id);drawTools(s);
+ running.add(a.id);guidance.activity();drawTools(s);
  // 各自跑到木門，只有最後入巢與消除要依序執行。撞回的動物仍占原格。
  const previous=tail;
  let release;
  if(!hit){
-   departures.add(a.id);taught++;hideIntro();
-   clearTimeout(hintTimer);el('hint').textContent='';
+   departures.add(a.id);
    fx('glow',g.x,g.y,76,[{transform:centered(0,0,.4),opacity:.95},
      {transform:centered(0,0,1.25),opacity:0}],270);
    tail=new Promise(resolve=>{release=resolve;});
@@ -280,9 +274,7 @@ async function tap(a,b){
      if(token!==round) return;
      const node=el('animals').querySelector('[data-id="'+a.id+'"]');
      if(node) node.style.visibility='';
-     clearTimeout(hintTimer);
-     el('hint').textContent='前面被擋住了，先移開'+names[hit.kind];
-     hintTimer=setTimeout(()=>el('hint').textContent='',1450);return;
+     return;
    }
    const [road,entry]=splitTrip(trip);
    trail(road.track,road.duration);
@@ -322,6 +314,9 @@ async function tap(a,b){
      running.delete(a.id);
      if(!running.size) audio.stop('walk');
      drawTools(session.read());
+     if(hit) guidance.blocked(hit);
+     else if(session.read().pairs) guidance.pair();
+     guidance.settled();
    }
  }
 }
@@ -333,11 +328,11 @@ async function use(key){
  const token=round,seed=Math.floor(Math.random()*4294967296);
  const next=tool(s,key,seeded(seed));
  if(next===s) return;
+ guidance.explain(key);
  busy=true;drawTools(s);audio.play('click');
  if(key==='restart'){
    reset();session.use(key);audio.enter();return;
  }
- taught=2;hideIntro();el('hint').textContent='';
  if(key==='shuffle'){
    // 本次實機未按右下綠鈕，保留原有洗牌與短演出。
    audio.play('item_refresh');
