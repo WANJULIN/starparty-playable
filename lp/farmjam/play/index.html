@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head><meta name="robots" content="noindex,nofollow">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>趕豬豬｜玩星派對</title>
+<link rel="preload" href="./assets/loading-sheep.webp" as="image" fetchpriority="high">
+<link rel="stylesheet" href="./assets/style.css">
+</head>
+<body>
+<div id="loading" role="status">
+ <img src="./assets/loading-sheep.webp" alt="" fetchpriority="high">
+ <span id="loadText">內容載入中</span>
+</div>
+<main id="game" aria-label="趕豬豬試玩" inert>
+ <header><h1>關卡<span id="level"></span></h1>
+  <button id="sound" aria-label="關閉音樂與音效">
+   <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 11h6l8-7v24l-8-7H3Z"/>
+    <g stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none">
+     <path id="on" d="M21 10Q26 16 21 22 M25 5Q34 16 25 27"/><path id="off" d="m21 12 8 8m-8 0 8-8"/>
+    </g></svg>
+  </button>
+ </header>
+ <p id="hint" aria-live="polite"></p>
+ <img id="bush" src="./assets/bush.webp" alt="草叢" hidden>
+ <div id="animals"></div>
+ <aside id="intro" hidden>
+  <p>點擊或滑動動物，讓同色小豬配對！</p>
+  <img src="./assets/farmer.webp" alt="羊駝農夫">
+ </aside>
+ <section id="stable" aria-label="獸欄">
+  <div id="slots"></div>
+  <button id="add" data-tool="add" title="增加一格" aria-label="增加一格，尚未解鎖" disabled></button>
+  <i class="extra" aria-hidden="true"></i>
+ </section>
+ <nav aria-label="道具">
+  <button data-tool="ufo" title="自動配對" aria-label="自動配對"></button>
+  <button data-tool="tornado" title="龍捲風" aria-label="龍捲風"></button>
+  <button data-tool="skunk" title="吹走一種動物" aria-label="吹走一種動物"></button>
+  <button data-tool="shuffle" title="洗牌(試玩免費)" aria-label="洗牌(試玩免費)"></button>
+ </nav>
+ <div id="motion" aria-hidden="true"></div>
+ <div id="shade" hidden><section class="result" role="dialog" aria-modal="true" aria-labelledby="outcome">
+  <img id="resultArt" alt=""><h2 id="outcome"></h2>
+  <img id="victory" src="./assets/victory.webp" alt="VICTORY!" hidden>
+  <img id="life" src="./assets/life.webp" alt=""><p id="summary"></p>
+  <button id="next"></button>
+ </section></div>
+</main>
+<script type="module" src="./assets/main.mjs"></script>
+</body></html>
