@@ -2,6 +2,7 @@ import {kinds,blocker,gateSetting,tool,move,unlock} from './game.mjs';
 import {createSession} from './session.mjs';
 import {geometry,journey,splitTrip,slotX,slotY,tilt,along} from './motion.mjs';
 import {createAudio} from './audio.mjs';
+import {effectAssets,playEffect} from './effects.mjs';
 
 const el=id=>document.getElementById(id);
 const file=name=>new URL(name+'.webp',import.meta.url).href;
@@ -9,7 +10,7 @@ const q=new URLSearchParams(location.search),dry=q.get('sp_track')==='dry';
 const framed=window.parent!==window, autoNext=framed && q.get('gate')==='0';
 const names={pig:'粉紅豬',brown:'棕色豬',bush:'草叢',bird:'紅雞',cow:'乳牛',sheep:'綿羊',goat:'山羊',duck:'綠鴨'};
 const directions={N:'上',E:'右',S:'下',W:'左'};
-const toolSounds={ufo:'item_hint',shuffle:'item_refresh',skunk:'item_skunk',add:'item_space'};
+const activeEffects=new Set();
 const buttons=[...document.querySelectorAll('[data-tool]')];
 const audio=createAudio();
 let loaded=false,busy=false,round=0,nextTimer,hintTimer,winTimer,combo=0,lastPair=0,taught=0;
@@ -98,6 +99,9 @@ function drawBoard(s){
    b.setAttribute('aria-label',names[a.kind]+'，朝'+directions[a.dir]);
    place(b,g.x-g.w/2,g.y-g.h/2,g.w,g.h);
    const sprite=picture(a.kind,'sprite');
+   // 固定每隻的相位，入欄重繪不會讓整群動物重新起拍。
+   sprite.style.setProperty('--period',(1880+a.id*137%290)+'ms');
+   sprite.style.setProperty('--phase',-(a.id*743%2010)+'ms');
    sprite.style.width=g.width+'px';sprite.style.height=g.height+'px';
    // 影片21.7秒，右中豬先面向草叢，點下後轉頭往右跑。
    const turn=a.tutorial && a.x===3 && a.y===2 && a.kind==='pig';
@@ -118,10 +122,17 @@ function drawBoard(s){
  }
 }
 function drawTools(s){
+ el('game').dataset.effect=String(busy);
+ if(!busy) el('game').dataset.spraying='false';
  for(const b of buttons){
    const key=b.dataset.tool,locked=s.level<unlock[key];
    b.disabled=locked || busy || running.size>0 || !s.uses[key] || s.locked || s.status!=='playing' || (key==='shuffle' && s.animals.length<2);
-   if(key==='add') continue;
+   if(key==='add'){
+     b.hidden=s.capacity>5;
+     b.className=locked?'locked':'';
+     b.setAttribute('aria-label',locked?'增加一格，關卡2解鎖':'免費增加一格，本關限用一次');
+     continue;
+   }
    b.className=locked?'locked':'';
    b.dataset.spent=String(!locked && !s.uses[key]);
    const bg=locked?'locked-tool':key==='shuffle'?'restart':key;
@@ -161,6 +172,8 @@ function render(){
 }
 function reset(){
  round++;clearTimeout(nextTimer);clearTimeout(hintTimer);clearTimeout(winTimer);
+ for(const animation of activeEffects) animation.cancel();
+ for(const sound of ['item_hint','item_refresh','item_skunk','item_space']) audio.stop(sound);
  running.clear();departures.clear();tail=Promise.resolve();
  if(releaseGate){releaseGate();releaseGate=null;}
  for(const node of el('motion').children) for(const anim of node.getAnimations()) anim.cancel();
@@ -194,13 +207,15 @@ function burst(x,y){
 }
 function merge(index){
  const now=performance.now();
- combo=Math.min(7,(now-lastPair<4500?combo:0)+1);lastPair=now;
+ combo=Math.min(8,(now-lastPair<4500?combo:0)+1);lastPair=now;
  audio.play('merge');audio.play('merge_'+Math.min(combo,5));
  burst(slotX(index),slotY);
- const praise=session.read().level===1?Math.min(7,combo+3):combo;
- fx('combo'+praise,270,662,praise===7?322:246,[{transform:centered(0,14,.4),opacity:0},
+ if(session.read().level!==1 && combo===1) return;
+ const praise=session.read().level===1?Math.min(7,combo+3):combo-1;
+ const width=[0,112,112,204,204,166,189,276][praise];
+ fx('combo'+praise,270,662,width,[{transform:centered(0,14,.4),opacity:0},
    {transform:centered(0,-5,1.05),opacity:1,offset:.29},{transform:centered(0,-16,1),opacity:1,offset:.7},
-   {transform:centered(0,-38,.95),opacity:0}],810);
+   {transform:centered(0,-38,.95),opacity:0}],930);
 }
 function trail(track,duration){
  const layer=el('motion');
@@ -323,32 +338,28 @@ async function use(key){
    reset();session.use(key);audio.enter();return;
  }
  taught=2;hideIntro();el('hint').textContent='';
- const mix=key==='shuffle'||key==='tornado';
- audio.play(toolSounds[key]||toolSounds.shuffle);
- const tasks=[];
- if(key==='add') burst(slotX(5),slotY);
- else if(mix){
-   tasks.push(fx('tornado-icon',270,407,154,[{transform:centered(0,-60,.1)},
-     {transform:centered(0,0,1.3,360)},{transform:centered(0,30,0,720)}],660));
+ if(key==='shuffle'){
+   // 本次實機未按右下綠鈕，保留原有洗牌與短演出。
+   audio.play('item_refresh');
+   const tasks=[fx('tornado-icon',270,407,154,[{transform:centered(0,-60,.1)},
+     {transform:centered(0,0,1.3,360)},{transform:centered(0,30,0,720)}],660)];
+   for(const a of s.animals){
+     const g=geometry(s,a),goal=geometry(next,next.animals.find(n=>n.id===a.id));
+     const middle='translate('+(270-g.x)+'px,'+(405-g.y)+'px) rotate(135deg) scale(.35)';
+     const end='translate('+(goal.x-g.x)+'px,'+(goal.y-g.y)+'px) rotate('+(goal.angle-g.angle)+'deg)';
+     tasks.push(animalNodes.get(a).animate([{transform:'none'},{transform:middle},{transform:end}],
+       {duration:600,fill:'forwards',easing:'ease-in-out'}).finished);
+   }
+   await Promise.allSettled(tasks);
+   if(token!==round) return;
  }else{
-   tasks.push(fx(key+'-icon',270,155,119,[{transform:centered(-220,0,.5)},
-     {transform:centered(0,0,1.1),offset:.32},{transform:centered(0,0,1.1),offset:.72},
-     {transform:centered(220,-35,.3),opacity:0}],770));
+   if(key==='add') el('add').hidden=true;
+   if(key==='skunk') el('game').dataset.spraying='true';
+   const index=await playEffect(key,s,next,{layer:el('motion'),picture,place,animalNodes,
+     slots:el('slots'),stable:el('stable'),audio,active:activeEffects});
+   if(token!==round) return;
+   if(key==='ufo') merge(index);
  }
- for(const a of s.animals){
-   const dest=next.animals.find(n=>n.id===a.id);
-   if(dest && !mix) continue;
-   const g=geometry(s,a),node=el('animals').querySelector('[data-id="'+a.id+'"]');
-   if(!dest && key==='ufo') tasks.push(fx('beam',g.x,g.y-43,135,[{opacity:0},{opacity:.95},{opacity:0}],480,140));
-   const goal=dest?geometry(next,dest):{x:key==='ufo'?270:620,y:key==='ufo'?155:g.y-45};
-   const end='translate('+(goal.x-g.x)+'px,'+(goal.y-g.y)+'px)';
-   const middle=dest?'translate('+(270-g.x)+'px,'+(405-g.y)+'px) rotate(135deg) scale(.35)':'scale(1.12)';
-   tasks.push(node.animate([{transform:'none'},{transform:middle},
-     {transform:end+(dest?' rotate('+(goal.angle-g.angle)+'deg)':' scale(.1)'),opacity:dest?1:0}],
-     {duration:600,delay:dest?0:100,fill:'forwards',easing:'ease-in-out'}).finished);
- }
- await Promise.allSettled(tasks);if(token!==round) return;
- if(next.pairs>s.pairs) merge(Math.max(0,s.pen.findIndex(k=>!next.pen.includes(k))));
  busy=false;session.use(key,seeded(seed));
 }
 for(const b of buttons){
@@ -377,13 +388,13 @@ if(dry) window.__state=()=>{
  });
  return structuredClone({...s,animals,muted:audio.muted,animating:busy||running.size>0});
 };
-const assets=[...kinds,...kinds.map(k=>'head-'+k),'win','fail','hand','meadow','nest','barn','sign','button',
+const assets=[...effectAssets,...kinds,...kinds.map(k=>'head-'+k),'win','fail','hand','meadow','nest','barn','sign','button',
  'add','badge','life','beam','glow','heart','hay','star',...['ufo','shuffle','restart','skunk'].flatMap(k=>[k,k+'-icon']),
  'bush','farmer','dialogue','arrow','orbit',...[1,2,3,4,5].map(i=>'emoji'+i),
  'lock','locked-tool','turn','coin','victory','tornado','tornado-icon',...[1,2,3,4,5,6,7].map(i=>'combo'+i)];
 try{
  const images=assets.map(name=>picture(name));
- await Promise.all([audio.ready,...images.map(img=>img.decode())]);
+ await Promise.all([audio.ready,...images.map(img=>img.decode().catch(()=>{}))]);
  loaded=true;emit('ready');replay();
  el('game').inert=false;el('loading').hidden=true;
 }catch(error){

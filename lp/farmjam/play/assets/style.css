@@ -24,6 +24,14 @@ h1{left:16px;width:82px;height:79px;padding-bottom:5px;font-size:24px;line-heigh
 .animal{pointer-events:auto;border-radius:24px}
 .sprite{position:absolute;object-fit:contain;filter:drop-shadow(1px 4px 2px #713b235e);transform:rotate(var(--angle))}
 .animal:hover .sprite{filter:brightness(1.07) drop-shadow(0 5px 2px #713b235e)}
+@media(prefers-reduced-motion:no-preference){
+ .sprite{animation:breathe var(--period) ease-in-out var(--phase) infinite}
+ @keyframes breathe{
+  0%,100%{transform:rotate(var(--angle))}
+  38%{transform:translateY(-1px) rotate(calc(var(--angle) + 1.25deg)) scale(1.023,1.009)}
+  72%{transform:translateY(-.3px) rotate(calc(var(--angle) - .85deg)) scale(1.007,.992)}
+ }
+}
 #hand{position:absolute;width:74px;pointer-events:none;filter:drop-shadow(1px 4px 2px #57290c63);animation:point .86s ease-in-out infinite}
 #bush{position:absolute;left:233px;top:349px;width:74px;pointer-events:none;filter:drop-shadow(1px 4px 2px #64381642)}
 .animal{touch-action:none;transform:rotate(14deg)}
@@ -46,6 +54,8 @@ h1{left:16px;width:82px;height:79px;padding-bottom:5px;font-size:24px;line-heigh
 .extra{left:406px}
 #add::before,.extra::before,#add::after,.extra::after{content:"";position:absolute;inset:0;background:url(add.webp) center/contain no-repeat;filter:grayscale(1)}
 #add::after,.extra::after{inset:auto 0 3px auto;width:23px;height:28px;background-image:url(lock.webp);filter:none}
+#add:not(.locked)::after{display:none}
+#add:enabled::before{filter:none}
 nav{position:absolute;left:21px;right:21px;bottom:42px;display:flex;justify-content:space-between}
 nav button{position:relative;display:grid;place-items:center;width:108px;height:112px;background:center/contain no-repeat}
 nav img{width:76px;height:76px;object-fit:contain;margin-top:-6px}
@@ -57,6 +67,11 @@ nav [data-tool=shuffle] span{inset:106px auto auto 9px;width:90px;height:24px;ba
 nav button[data-spent=true]{filter:grayscale(1)}
 [data-tool]:active:not(:disabled),#sound:active,#next:active{transform:translateY(3px) scale(.97)}
 #motion{z-index:3}
+.prop{position:absolute;pointer-events:none}
+.slot-gain{position:absolute;color:#ffe467;text-align:center;font-size:28px;font-weight:900;
+ -webkit-text-stroke:4px #6b350e;paint-order:stroke fill;text-shadow:0 3px #62310d}
+#game[data-spraying=true] nav{visibility:hidden}
+#game[data-effect=true] nav button{filter:grayscale(1)}
 .ghost{transform-origin:center;filter:drop-shadow(1px 4px 2px #713b235e);object-fit:contain}
 .fx{object-fit:contain;transform:translate(-50%,-50%)}
 #shade{background:rgb(18 10 4/.78);display:grid;place-items:center;pointer-events:auto;z-index:4}

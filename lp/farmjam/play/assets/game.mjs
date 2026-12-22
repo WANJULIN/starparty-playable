@@ -1,7 +1,7 @@
 export const kinds=['pig','bird','cow','sheep','goat','duck','brown'];
 export const vectors={N:[0,-1],E:[1,0],S:[0,1],W:[-1,0]};
-// 試玩只有三關，影片中兩個擴欄格都未開放。
-export const unlock={ufo:2,tornado:2,skunk:2,add:Infinity,shuffle:1};
+// 第二個擴欄格為付費格，試玩只開放一格。
+export const unlock={ufo:2,tornado:2,skunk:2,add:2,shuffle:1};
 // 每隻動物記錄左上角和朝向。--是同一隻動物的另一半，兩格都會擋路。
 const layouts=[
  ['6N .. 6N .. 0N',
