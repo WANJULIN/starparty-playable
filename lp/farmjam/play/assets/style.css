@@ -30,12 +30,12 @@ h1{left:16px;width:82px;height:79px;padding-bottom:5px;font-size:24px;line-heigh
 .animal{pointer-events:auto;border-radius:24px}
 .sprite{position:absolute;object-fit:contain;filter:drop-shadow(1px 4px 2px #713b235e);transform:rotate(var(--angle))}
 .animal:hover .sprite{filter:brightness(1.07) drop-shadow(0 5px 2px #713b235e)}
-@media(prefers-reduced-motion:no-preference){
+@media all{
  .sprite{animation:breathe var(--period) ease-in-out var(--phase) infinite}
  @keyframes breathe{
   0%,100%{transform:rotate(var(--angle))}
-  38%{transform:translateY(-1px) rotate(calc(var(--angle) + 1.25deg)) scale(1.023,1.009)}
-  72%{transform:translateY(-.3px) rotate(calc(var(--angle) - .85deg)) scale(1.007,.992)}
+  38%{transform:translateY(-3px) rotate(calc(var(--angle) + 2.6deg)) scale(1.05,1.02)}
+  72%{transform:translateY(-1px) rotate(calc(var(--angle) - 1.8deg)) scale(1.015,.975)}
  }
 }
 #hand{position:absolute;width:74px;pointer-events:none;filter:drop-shadow(1px 4px 2px #57290c63);animation:point .86s ease-in-out infinite}
@@ -99,7 +99,7 @@ nav button[data-spent=true]{filter:grayscale(1)}
 @keyframes showWin{0%,70%{opacity:0}100%{opacity:1}}
 #shade.win #next{top:471px}
 #shade.fail #next{width:258px;left:98px;height:91px;font-size:31px}
-@media(prefers-reduced-motion:no-preference){
+@media all{
  [data-obstacle=on]{animation:obstacle .64s ease-out}
  @keyframes obstacle{35%{filter:brightness(1.55) drop-shadow(0 0 9px #ffdf1f)}}
  #stable[data-warning=on]::after{content:"";position:absolute;inset:6px 12px 10px;pointer-events:none;
@@ -112,5 +112,5 @@ nav button[data-spent=true]{filter:grayscale(1)}
  #add[data-teach=on]{animation-delay:1.86s}
  @keyframes teach{0%,100%{filter:none}45%{filter:brightness(1.36) drop-shadow(0 0 10px #ffe25a) drop-shadow(0 0 4px #fff)}}
 }
-@media(prefers-reduced-motion:reduce){#hand,#pulse,#intro img,#intro p:after{display:none}}
-@media(prefers-reduced-motion:reduce){#hand,.result,.pulse,#shade.win,#shade.win .result,#victory,#loadText::after{animation:none}#loadText::after{clip-path:none}}
+@media not all{#hand,#pulse,#intro img,#intro p:after{display:none}}
+@media not all{#hand,.result,.pulse,#shade.win,#shade.win .result,#victory,#loadText::after{animation:none}#loadText::after{clip-path:none}}
