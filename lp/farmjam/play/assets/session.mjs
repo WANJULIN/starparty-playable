@@ -1,4 +1,4 @@
-import {fresh,move,tool} from './game.mjs';
+import {fresh,move,tool,resolveMove} from './game.mjs';
 export function createSession({emit,gate,framed,changed,schedule=setTimeout,cancel=clearTimeout}) {
  let state,locked=false,gateSeen=false,timer,idleTimer;
  const notified=new Set();
@@ -59,6 +59,10 @@ export function createSession({emit,gate,framed,changed,schedule=setTimeout,canc
    if(used && key==='restart' && state.level===1) emit('start',{level:1});
    return used;
  }
- return {replay,tap:id=>apply(move(state,id)),use,
+ function commit(action){
+   if(!state.animals.some(a=>a.id===action.animal.id)||state.status!=='playing') return false;
+   return apply(resolveMove(state,action));
+ }
+ return {replay,tap:(id,input)=>apply(move(state,id,input)),commit,use,
    resume,advance,read:()=>({...state,locked})};
 }

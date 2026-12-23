@@ -23,6 +23,7 @@
  </header>
  <p id="hint" role="status" aria-live="polite" aria-atomic="true"></p>
  <img id="bush" src="./assets/bush.webp" alt="草叢" hidden>
+ <div id="walls" aria-hidden="true"></div>
  <div id="animals"></div>
  <aside id="intro" hidden>
   <p>點擊或滑動動物，讓同色小豬配對！</p>
@@ -39,6 +40,15 @@
   <button data-tool="skunk" data-name="臭鼬" aria-label="臭鼬"></button>
   <button data-tool="shuffle" title="洗牌(試玩免費)" aria-label="洗牌(試玩免費)"></button>
  </nav>
+ <section id="reverse" hidden role="dialog" aria-modal="true" aria-labelledby="reverse-title" aria-describedby="reverse-text">
+  <div class="reverse-card">
+   <img class="teacher" src="./assets/tip-farmer.png" alt="">
+   <h2 id="reverse-title">回頭走</h2>
+   <div class="example" aria-hidden="true"></div>
+   <p id="reverse-text">前面被擋住了？點一下或往後滑，牠就會回頭走！</p>
+   <button id="understood">瞭解</button>
+  </div>
+ </section>
  <div id="motion" aria-hidden="true"></div>
  <div id="shade" hidden><section class="result" role="dialog" aria-modal="true" aria-labelledby="outcome">
   <img id="resultArt" alt=""><h2 id="outcome"></h2>

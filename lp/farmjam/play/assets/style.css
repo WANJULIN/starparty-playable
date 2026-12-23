@@ -114,3 +114,27 @@ nav button[data-spent=true]{filter:grayscale(1)}
 }
 @media not all{#hand,#pulse,#intro img,#intro p:after{display:none}}
 @media not all{#hand,.result,.pulse,#shade.win,#shade.win .result,#victory,#loadText::after{animation:none}#loadText::after{clip-path:none}}
+
+#walls,.wall,#route{position:absolute;pointer-events:none}
+#route,#walls{inset:0}
+.wall{transform:rotate(14deg)}
+#reverse{position:absolute;inset:0;z-index:5;display:grid;place-items:center;background:rgb(8 7 3/.73)}
+.reverse-card{position:relative;isolation:isolate;width:418px;height:590px;margin-top:149px;background:#ffe3c8;
+ border-inline:23px solid #c66e38;border-radius:12px 12px 0 0;box-shadow:inset 0 0 0 6px #934324,inset 0 96px #bc9979,0 5px #944328;animation:pop .32s ease-out}
+.reverse-card::before{content:"";position:absolute;top:100%;left:-23px;width:100%;height:67px;border-inline:23px solid #af5529}
+.reverse-card::after{content:"";position:absolute;top:calc(100% + 26px);left:-49px;width:470px;height:63px;background:url(tip-ground.png) center/contain no-repeat;z-index:-1}
+.teacher{position:absolute;bottom:calc(100% - 15px);left:69px;width:211px}
+#reverse-title{position:absolute;top:-12px;left:-36px;width:444px;height:91px;margin:0;background:url(tip-title.png) center/100% 100%;
+ display:grid;place-content:center;font-size:34px;padding-bottom:8px;-webkit-text-stroke:4px #53240f;paint-order:stroke fill;text-shadow:0 3px #602b0b}
+.example{position:absolute;top:117px;left:30px;width:312px;height:294px;background:url(reverse.jpg) -105px -460px/522px auto no-repeat;
+ border-radius:12px;box-shadow:0 0 0 2px #884120}
+#reverse-text{position:absolute;top:425px;left:10px;width:352px;text-align:center;color:#78412b;font-size:20px;font-weight:900;line-height:1.3;margin:0}
+#understood{position:absolute;top:489px;left:86px;width:200px;height:76px;background:url(tip-ok.png) center/100% 100% no-repeat;
+ font-size:28px;font-weight:900;-webkit-text-stroke:4px #166b22;paint-order:stroke fill;text-shadow:0 2px #12581b;filter:drop-shadow(0 4px 2px #71371273)}
+#understood:active{transform:translateY(3px)}
+#route{z-index:1}
+#route i{position:absolute;border-top:6px dotted white;transform-origin:left center;filter:drop-shadow(0 1px 1px #68320b)}
+#route b{position:absolute;width:56px;height:10px;background:white;border-radius:5px;filter:drop-shadow(0 2px 2px #793a0f)}
+#route b::before{content:"";position:absolute;right:-3px;top:-9px;width:20px;height:20px;border:solid white;border-width:8px 8px 0 0;transform:rotate(45deg)}
+#hand.swipe{animation:swipe 1.18s ease-in-out infinite}
+@keyframes swipe{0%,12%{opacity:0;transform:scale(1.08)}25%{opacity:1;transform:translate(0,0)}78%,100%{transform:translate(var(--dx),var(--dy)) scale(.94)}98%,100%{opacity:0}}

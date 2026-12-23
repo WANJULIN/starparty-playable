@@ -8,35 +8,53 @@ export function stage(x,y){
  const [u,v]=rotate(x,y);
  return [270+u,386+v];
 }
-export function along(dir,dx,dy){
- const [u,v]=rotate(...vectors[dir]);
- return dx*u+dy*v>=Math.hypot(dx,dy)*Math.SQRT1_2;
+export function swipeDirection(dir,dx,dy,unit){
+ const [u,v]=rotate(...vectors[dir]),projection=dx*u+dy*v;
+ if(Math.abs(projection)<=Math.max(8,unit*.17)) return null;
+ return projection>0?'forward':'back';
 }
 export function geometry(s,a){
  const dx=348/s.cols,dy=322/s.rows,[w,h]=shape(a);
  const sideways=!!vectors[a.dir][0];
- let u=(a.x+w/2-s.cols/2)*dx,v=(a.y+h/2-s.rows/2)*dy;
- if(s.level===1){
-   // 教學影片的下排交錯，動物間距和一般關的等分格不同。
-   u=sideways?(a.x===0?-105:105):(a.x-2)*53;
-   v=sideways?(a.y===2?(a.x===0?10:-8):(a.x===0?111:91)):(a.y===0?-99:91);
- }
+ const u=(a.x+w/2-s.cols/2)*dx,v=(a.y+h/2-s.rows/2)*dy;
  const [x,y]=stage(u,v);
- const width=s.level===1?66:(sideways?h*dy:w*dx)*.98;
- const height=s.level===1?120:(sideways?w*dx:h*dy)*.98;
- return {x,y,u,v,w:sideways?height:width,h:sideways?width:height,width,height,angle:angles[a.dir]+tilt};
+ const width=(sideways?h*dy:w*dx)*.96,height=(sideways?w*dx:h*dy)*.96;
+ // 白羊的SVG裁切遮罩需與取圖框等比例，按鈕仍用整個格位。
+ const spriteWidth=a.kind==='sheep'?Math.min(width,height*113/196):width;
+ return {x,y,u,v,w:sideways?height:width,h:sideways?width:height,width:spriteWidth,height,
+   unit:sideways?dx:dy,angle:angles[a.dir]+tilt};
 }
 const pose=(x,y,angle,scale=1)=>'translate('+x+'px,'+y+'px) rotate('+angle+'deg) scale('+scale+')';
-export function journey(state,a,hit,slot){
+// 轉身併入同一條動畫時間軸，入欄排隊與重播取消仍由原流程處理。
+export function journey(state,original,action,slot){
+ const {animal:a,hit}=action;
+ const trip=travel(state,a,hit,slot);
+ if(original.dir===a.dir) return trip;
+ const {x,y,angle}=geometry(state,a);
+ const turn=205,duration=trip.duration+turn;
+ for(const list of [trip.frames,trip.track||[]]){
+   for(const f of list) f.offset=(turn+f.offset*trip.duration)/duration;
+ }
+ trip.frames.unshift({transform:pose(x,y,angle-180),offset:0},
+   {transform:pose(x,y-3,angle-90,.82),offset:turn*.5/duration});
+ if(trip.track){
+   trip.track.unshift({x,y,offset:0},{x,y:y-3,offset:turn*.5/duration});
+   trip.roadIndex+=2;
+ }else trip.impactTime+=turn;
+ return {...trip,duration};
+}
+function travel(state,a,hit,slot){
  const {x,y,u,v,angle,height}=geometry(state,a),[dx,dy]=vectors[a.dir];
  if(hit){
-   const dist=gap(a,hit)*(dx?348/state.cols:322/state.rows)+9;
+   const dist=gap(a,hit)*(dx?348/state.cols:322/state.rows);
    const [tx,ty]=stage(u+dx*dist,v+dy*dist);
-   const duration=390+dist*.6;
-   return {duration,impact:[tx,ty],frames:[{transform:pose(x,y,angle)},
-     {transform:pose(tx,ty,angle,.94),offset:.38},
-     {transform:pose(tx,ty-4,angle+6),offset:.52},
-     {transform:pose(x,y,angle-4),offset:.85},{transform:pose(x,y,angle)}]};
+   const [ix,iy]=stage(u+dx*(dist+5),v+dy*(dist+5));
+   const impactTime=125+dist*1.5,duration=impactTime+430;
+   return {duration,impactTime,impact:[tx,ty],frames:[{transform:pose(x,y,angle),offset:0},
+     {transform:pose(ix,iy,angle,.94),offset:impactTime/duration},
+     {transform:pose(tx,ty-4,angle+6),offset:(impactTime+92)/duration},
+     {transform:pose(tx,ty,angle+90,.83),offset:(impactTime+260)/duration},
+     {transform:pose(tx,ty,angle+180),offset:1}]};
  }
  const side=dx<0?-202:dx>0?202:u<=0?-202:202;
  const points=[[x,y,1]];

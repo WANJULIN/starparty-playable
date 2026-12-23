@@ -1,6 +1,6 @@
-import {kinds,blocker,gateSetting,tool,move,unlock} from './game.mjs';
+import {kinds,plan,gateSetting,tool,resolveMove,unlock} from './game.mjs';
 import {createSession} from './session.mjs';
-import {geometry,journey,splitTrip,slotX,slotY,tilt,along} from './motion.mjs';
+import {geometry,journey,splitTrip,slotX,slotY,tilt,swipeDirection} from './motion.mjs';
 import {createAudio} from './audio.mjs';
 import {effectAssets,playEffect} from './effects.mjs';
 import {createGuidance} from './guidance.mjs';
@@ -15,11 +15,11 @@ const activeEffects=new Set();
 const buttons=[...document.querySelectorAll('[data-tool]')];
 const audio=createAudio();
 let loaded=false,busy=false,round=0,nextTimer,winTimer,combo=0,lastPair=0;
-const running=new Set(),departures=new Set();
+const running=new Set(),departures=new Map();
 const animalNodes=new WeakMap();
 let tail=Promise.resolve(),releaseGate;
 function projected(s){
- for(const id of departures) s=move(s,id);
+ for(const action of departures.values()) s=resolveMove(s,action);
  return s;
 }
 function emit(event,data={}) {
@@ -28,10 +28,12 @@ function emit(event,data={}) {
  if(event==='clear'){
    audio.play('success');
    if(data.level===1 && autoNext) nextTimer=setTimeout(advance,1600);
+   // 試玩只開到第2關：過關畫面出現後通知外層頁面顯示結束卡(導去網頁版)。
+   if(data.level===2) nextTimer=setTimeout(()=>emit('finish',{level:2}),1600);
  }
 }
 const session=createSession({emit,gate:gateSetting(q.get('gate')),framed,changed:render});
-const guidance=createGuidance({el,buttons,picture,place,animalNodes,names,read:session.read,autoNext,
+const guidance=createGuidance({el,buttons,picture,place,animalNodes,names,read:session.read,
  ready:()=>loaded && !running.size && canPlay(session.read())});
 function resize(){el('game').style.transform='scale('+Math.min(innerWidth/540,innerHeight/964)+')';}
 resize();window.addEventListener('resize',resize);
@@ -47,7 +49,33 @@ el('game').addEventListener('click',e=>{
  guidance.activity();
  if(!el('sound').contains(e.target)) audio.gesture();
 },true);
+// 直接引用研發C10的圖塊。座標為原圖像素，羊頭轉朝下以共用既有動畫。
+const atlas={
+ fence:[721,1321,402,68,-14,'0,8 10,0 34,0 40,15 362,15 366,0 392,0 402,8 402,58 396,67 365,67 361,50 41,50 37,67 6,67 0,58'],
+ rock:[525,1450,61,72,-14,'5,23 18,12 37,13 38,3 47,0 52,9 50,18 56,28 60,55 47,67 22,70 4,60 0,48'],
+ trough:[900,1624,103,183,-14,'7,8 23,1 80,1 96,8 96,25 102,30 102,150 96,155 96,176 83,182 18,182 7,176 7,156 1,150 1,30 7,25'],
+ sheep:[738,1563,113,196,76,'46,1 76,4 98,18 109,40 108,87 112,111 101,148 89,157 86,179 76,192 49,195 31,184 27,163 11,155 1,124 4,88 1,52 14,17']
+};
+function cutout(name,cls){
+ const [x,y,w,h,angle,polygon]=atlas[name];
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ svg.setAttribute('class',cls);svg.setAttribute('viewBox','0 0 '+w+' '+h);
+ svg.setAttribute('aria-hidden','true');
+ if(name!=='sheep') svg.setAttribute('preserveAspectRatio','none');
+ svg.style.clipPath='polygon('+polygon.split(' ').map(p=>{
+   const [u,v]=p.split(',');return u/w*100+'% '+v/h*100+'%';
+ }).join(',')+')';
+ const img=document.createElementNS('http://www.w3.org/2000/svg','image');
+ img.setAttribute('href',new URL('reverse.jpg',import.meta.url).href);
+ img.setAttribute('width',1290);img.setAttribute('height',2796);
+ img.setAttribute('transform','translate('+w/2+' '+h/2+') rotate('+angle+') translate('+(-x)+' '+(-y)+')');
+ svg.append(img);return svg;
+}
 function picture(name,cls=''){
+ if(atlas[name] && cls) return cutout(name,cls);
+ if(name==='head-sheep'){
+   const img=new Image();img.src=new URL('head-white.png',import.meta.url).href;img.alt='';return img;
+ }
  const img=new Image();img.src=file(name);img.alt='';img.className=cls;return img;
 }
 function place(node,x,y,w,h){
@@ -71,13 +99,22 @@ function bindAnimal(b,a){
    b.setPointerCapture(e.pointerId);
  };
  b.onpointercancel=()=>{start=null;swiped=true;};
- b.onpointerup=e=>{
+ function drag(e){
    if(!start || start.id!==e.pointerId) return;
    const dx=e.clientX-start.x,dy=e.clientY-start.y;
+   const unit=geometry(session.read(),a).unit*el('game').getBoundingClientRect().width/540;
+   const input=swipeDirection(a.dir,dx,dy,unit);
+   if(input){
+     start=null;swiped=true;audio.gesture();return tap(a,b,input);
+   }
+ }
+ b.onpointermove=drag;
+ b.onpointerup=e=>{
+   if(!start || start.id!==e.pointerId) return;
+   const distance=Math.hypot(e.clientX-start.x,e.clientY-start.y);
+   drag(e);
+   if(start && distance>8) swiped=true;
    start=null;
-   if(Math.hypot(dx,dy)<10) return;
-   swiped=true;
-   if(along(a.dir,dx,dy)){audio.gesture();tap(a,b);}
  };
  // 指標放開後通常仍會派發click，反向滑動也必須吃掉這次click。
  b.onclick=e=>{
@@ -87,16 +124,24 @@ function bindAnimal(b,a){
 }
 function drawBoard(s){
  const field=el('animals');
- // 其他動物入欄時保留原按鈕，避免正在滑動的指標失去捕捉。
- if(s.animals.every(a=>animalNodes.has(a))){
-   const kept=new Set(s.animals.map(a=>animalNodes.get(a)));
-   for(const node of [...field.children]) if(node.dataset.id!=null && !kept.has(node)) node.remove();
-   return;
+ // 撞擊更新單隻位置，保留其他按鈕的指標捕捉與待機相位。
+ const kept=new Set(s.animals.map(a=>animalNodes.get(a)));
+ for(const node of [...field.children]) if(node.dataset.id!=null && !kept.has(node)) node.remove();
+ const bush=s.obstacles.find(a=>a.kind==='bush');
+ el('bush').hidden=!bush;
+ if(bush) animalNodes.set(bush,el('bush'));
+ const walls=el('walls');
+ if(s.obstacles.some(a=>!animalNodes.has(a))||!s.obstacles.length||bush){
+   walls.replaceChildren();
+   for(const a of s.obstacles){
+     if(a===bush) continue;
+     const g=geometry(s,a),node=picture(a.kind,'wall '+a.kind);
+     place(node,g.x-g.w/2,g.y-g.h/2,g.w,g.h);
+     animalNodes.set(a,node);walls.append(node);
+   }
  }
- field.replaceChildren();
- el('bush').hidden=!s.obstacles.length;
- el('intro').hidden=true;
  for(const a of s.animals){
+   if(animalNodes.has(a)) continue;
    const b=document.createElement('button'),g=geometry(s,a);
    b.className='animal';b.dataset.id=a.id;
    if(running.has(a.id)) b.style.visibility='hidden';
@@ -107,10 +152,7 @@ function drawBoard(s){
    sprite.style.setProperty('--period',(1880+a.id*137%290)+'ms');
    sprite.style.setProperty('--phase',-(a.id*743%2010)+'ms');
    sprite.style.width=g.width+'px';sprite.style.height=g.height+'px';
-   // 影片21.7秒，右中豬先面向草叢，點下後轉頭往右跑。
-   const turn=a.tutorial && a.x===3 && a.y===2 && a.kind==='pig';
-   sprite.style.setProperty('--angle',(g.angle-tilt+(turn?180:0))+'deg');
-   if(turn) b.setAttribute('aria-label',names[a.kind]+'，點擊後向右轉身');
+   sprite.style.setProperty('--angle',(g.angle-tilt)+'deg');
    animalNodes.set(a,b);
    b.append(sprite);bindAnimal(b,a);field.append(b);
  }
@@ -120,7 +162,7 @@ function drawTools(s){
  if(!busy) el('game').dataset.spraying='false';
  for(const b of buttons){
    const key=b.dataset.tool,locked=s.level<unlock[key];
-   b.disabled=locked || busy || running.size>0 || !s.uses[key] || s.locked || s.status!=='playing' || (key==='shuffle' && s.animals.length<2);
+   b.disabled=guidance.locked() || locked || busy || running.size>0 || !s.uses[key] || s.locked || s.status!=='playing' || (key==='shuffle' && s.animals.length<2);
    if(key==='add'){
      b.hidden=s.capacity>5;
      b.className=locked?'locked':'';
@@ -143,15 +185,15 @@ function drawTools(s){
 function render(){
  const s=session.read();
  el('level').textContent=s.level;
- drawBoard(s);drawPen(s.pen,s.capacity);drawTools(s);
- guidance.changed(s);
+ drawBoard(s);drawPen(s.pen,s.capacity);
+ guidance.changed(s);drawTools(s);
  if(s.locked) audio.stop('walk');
  if(!s.locked && releaseGate){releaseGate();releaseGate=null;}
  const show=!s.locked && s.status!=='playing';
  el('shade').hidden=!show;
  el('victory').hidden=true;el('resultArt').hidden=false;
  if(!show) return;
- const fail=s.status==='fail',final=s.level===3;
+ const fail=s.status==='fail',final=s.level>=2;
  if(fail) audio.play('failure');
  el('shade').className=fail?'fail':'win';
  if(!fail) winTimer=setTimeout(()=>{
@@ -159,7 +201,7 @@ function render(){
  },960);
  el('resultArt').src=file(fail?'fail':'win');
  el('resultArt').alt=fail?'':'恭喜過關';
- el('outcome').textContent=fail?'獸欄滿了':final?'三關全過！':'恭喜過關';
+ el('outcome').textContent=fail?'獸欄滿了':'恭喜過關';
  el('summary').textContent=fail?'先讓一樣的動物配對':'';
  el('next').hidden=!fail && s.level===1 && autoNext;
  el('next').textContent=fail?'再試一次':final?'重新試玩':'下一關';
@@ -176,7 +218,8 @@ function reset(restart=false){
 }
 function advance(){
  if(busy || session.read().locked) return;
- reset(session.read().level===3 && session.read().status==='clear');session.advance();audio.enter();
+ if(session.read().level>=2 && session.read().status==='clear') return replay();
+ reset();session.advance();audio.enter();
 }
 function replay(){reset(true);session.replay();audio.enter();}
 el('next').onclick=()=>{audio.play('click');advance();};
@@ -233,16 +276,18 @@ function trail(track,duration){
  }
 }
 function canPlay(s){return loaded && !busy && !s.locked && s.status==='playing';}
-async function tap(a,b){
+async function tap(a,b,input='tap'){
  const s=projected(session.read());
  if(!canPlay(s)||running.has(a.id)||!s.animals.includes(a)) return;
- const token=round,hit=blocker(s.animals,a),g=geometry(s,a),slot=s.pen.length;
+ const action=plan(s,a,input),{hit}=action;
+ if(!guidance.permits(a,action)) return;
+ const token=round,g=geometry(s,a),slot=s.pen.length;
  running.add(a.id);guidance.activity();drawTools(s);
- // 各自跑到木門，只有最後入巢與消除要依序執行。撞回的動物仍占原格。
+ // 各自跑到木門，只有最後入巢與消除要依序執行。碰撞先預留停格，動畫中禁止再次操作。
  const previous=tail;
  let release;
  if(!hit){
-   departures.add(a.id);
+   departures.set(a.id,action);guidance.departing();
    fx('glow',g.x,g.y,76,[{transform:centered(0,0,.4),opacity:.95},
      {transform:centered(0,0,1.25),opacity:0}],270);
    tail=new Promise(resolve=>{release=resolve;});
@@ -250,7 +295,7 @@ async function tap(a,b){
  const ghost=picture(a.kind,'ghost');
  place(ghost,-g.width/2,-g.height/2,g.width,g.height);
  b.style.visibility='hidden';el('motion').append(ghost);
- const trip=journey(s,a,hit,slot),{duration,impact}=trip;
+ const trip=journey(s,a,action,slot),{impact}=trip;
  audio.play(a.kind==='bird'?'chicken':a.kind==='brown'?'pig':a.kind);
  if(running.size===1) audio.play('walk');
  const crash=hit && setTimeout(()=>{
@@ -258,6 +303,10 @@ async function tap(a,b){
    if(running.size===1) audio.stop('walk');
    audio.play('crash');
    const [x,y]=impact;
+   if(typeof hit.id==='number' && !running.has(hit.id) && session.read().animals.includes(hit)){
+     const target=geometry(s,hit);
+     fx('emoji3',target.x,target.y-34,54,[{opacity:0},{opacity:1,offset:.12},{opacity:1,offset:.8},{opacity:0}],620);
+   }
    fx('orbit',x,y-34,88,[{opacity:1},{opacity:1,offset:.65},{opacity:0}],430);
    for(let k=0;k<3;k++){
      const orbit=Array.from({length:13},(_,j)=>{
@@ -266,10 +315,11 @@ async function tap(a,b){
      });
      fx('star',x,y-34,17,orbit,430);
    }
- },duration*.38);
+ },trip.impactTime);
  const run=part=>ghost.animate(part.frames,{duration:part.duration,fill:'forwards'}).finished;
  try{
    if(hit){
+     session.commit(action);
      await run(trip);
      if(token!==round) return;
      const node=el('animals').querySelector('[data-id="'+a.id+'"]');
@@ -302,7 +352,7 @@ async function tap(a,b){
      merge((pair+slot)/2);
    }
    departures.delete(a.id);
-   session.tap(a.id);
+   session.commit(action);
    if(pair<0) el('slots').children[slot].firstElementChild.animate([
      {transform:'scale(.15)'},{transform:'scale(1.16)',offset:.52},{transform:'scale(1)'}],{duration:210});
  }catch(error){
@@ -314,7 +364,7 @@ async function tap(a,b){
      running.delete(a.id);
      if(!running.size) audio.stop('walk');
      drawTools(session.read());
-     if(hit) guidance.blocked(hit);
+     if(hit) guidance.blocked(hit,a.id);
      else if(session.read().pairs) guidance.pair();
      guidance.settled();
    }
@@ -324,7 +374,7 @@ function seeded(seed){
  return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
 }
 async function use(key){
- const s=session.read();if(!canPlay(s)||running.size||!s.uses[key]||s.level<unlock[key]) return;
+ const s=session.read();if(guidance.locked()||!canPlay(s)||running.size||!s.uses[key]||s.level<unlock[key]) return;
  const token=round,seed=Math.floor(Math.random()*4294967296);
  const next=tool(s,key,seeded(seed));
  if(next===s) return;
@@ -377,7 +427,7 @@ if(dry) window.__state=()=>{
  const s=session.read(),box=el('game').getBoundingClientRect();
  const pending=projected(s);
  const animals=s.animals.map(a=>{
-   const g=geometry(s,a),hit=blocker(pending.animals,a);
+   const g=geometry(s,a),{hit}=plan(pending,a);
    return {...a,blockedBy:hit?.id??null,canExit:!hit&&!running.has(a.id)&&pending.status==='playing',selector:'.animal[data-id="'+a.id+'"]',
      stageX:g.x,stageY:g.y,clientX:box.left+g.x*box.width/540,clientY:box.top+g.y*box.height/964};
  });
@@ -389,6 +439,9 @@ const assets=[...effectAssets,...kinds,...kinds.map(k=>'head-'+k),'win','fail','
  'lock','locked-tool','turn','coin','victory','tornado','tornado-icon',...[1,2,3,4,5,6,7].map(i=>'combo'+i)];
 try{
  const images=assets.map(name=>picture(name));
+ for(const name of ['reverse.jpg','tip-title.png','tip-farmer.png','tip-ground.png','tip-ok.png']){
+   const img=new Image();img.src=new URL(name,import.meta.url).href;images.push(img);
+ }
  await Promise.all([audio.ready,...images.map(img=>img.decode().catch(()=>{}))]);
  loaded=true;emit('ready');replay();
  el('game').inert=false;el('loading').hidden=true;
